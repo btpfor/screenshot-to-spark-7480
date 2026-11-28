@@ -60,7 +60,7 @@ export function InstallAppProvider({ children }: { children: ReactNode }) {
     <Dialog open={guide} onOpenChange={setGuide}>
       <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-lg">
         <DialogHeader>
-          <img src="/icons/app-192.png" alt="Emblème du GIE" className="mb-3 h-16 w-16 rounded-lg" />
+          <img src="/icons/logo-app-192.png" alt="Emblème du GIE" className="mb-3 h-16 w-16 rounded-lg" />
           <DialogTitle>Installer l’application</DialogTitle>
           <DialogDescription>{platform === "ios" ? "Sur iPhone et iPad, utilisez Safari." : "Utilisez le menu de votre navigateur pour installer VIP BOK GUIS GUIS."}</DialogDescription>
         </DialogHeader>

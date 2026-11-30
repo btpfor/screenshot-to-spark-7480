@@ -57,6 +57,9 @@ beforeAll(async () => {
   for (const trigger of migration.slice(triggerStart).split("END;").map(s => s.trim()).filter(Boolean)) {
     await db.prepare(`${trigger}\nEND;`).run();
   }
+  for (const statement of readFileSync(resolve(root, "sql/0004_admission_requests.sql"), "utf8").replace(/--[^\n]*/g, "").split(";").map(s => s.trim()).filter(Boolean)) {
+    await db.prepare(statement).run();
+  }
   const response = await call("/api/auth/login", { login_identifier: "local-admin@test.invalid", password: localPassword }, "");
   expect(response.status).toBe(200);
   adminCookie = response.headers.get("set-cookie")?.split(";")[0] ?? "";
@@ -210,5 +213,60 @@ describe("Corrections Worker — D1/R2 entièrement locaux", () => {
     }
     expect(new Set(identifiers).size).toBe(3);
     expect(await db.prepare("SELECT matricule FROM members WHERE id='legacy'").first("matricule")).toBe("vipbgg-656");
+  });
+});
+describe("Adhésion en ligne — décisions réservées aux administrateurs", () => {
+  const applicant = { first_name: "Moussa", last_name: "Sarr", birth_date: "1990-05-04", phone: "77 444 55 66", email: "", address: "Parcelles", city: "Dakar",
+    profession: "Chauffeur", experience: "5 ans", license_number: "P-1", license_expiry: "2028-01-01", owns_vehicle: false, vehicle_type: "" };
+  let id = "";
+  const load = async () => (await (await call(`/api/adhesions/${id}`)).json() as { request: { version: number; status: string; member_id: string | null; matricule: string | null } }).request;
+
+  it("enregistre la demande publique en attente sans compte ni matricule", async () => {
+    const counter = await db.prepare("SELECT last_number FROM membership_identifier_counter").first("last_number");
+    const users = await db.prepare("SELECT COUNT(*) AS n FROM users").first("n");
+    const response = await call("/api/public/adhesions", { ...applicant, status: "acceptee" }, "");
+    expect(response.status).toBe(400);
+    const ok = await call("/api/public/adhesions", applicant, "");
+    expect(ok.status).toBe(201);
+    id = String(await db.prepare("SELECT id FROM admission_requests WHERE phone='+221774445566'").first("id"));
+    expect(await db.prepare("SELECT status FROM admission_requests WHERE id=?").bind(id).first("status")).toBe("attente");
+    expect(await db.prepare("SELECT last_number FROM membership_identifier_counter").first("last_number")).toBe(counter);
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM users").first("n")).toBe(users);
+    expect((await call("/api/public/adhesions", applicant, "")).status).toBe(409);
+  });
+
+  it("refuse la consultation et les décisions sans session administrative", async () => {
+    expect((await call("/api/adhesions", undefined, "")).status).toBe(401);
+    expect((await call(`/api/adhesions/${id}/action`, { action: "accept", version: 0 }, "")).status).toBe(401);
+    expect((await call(`/api/adhesions/${id}/action`, { action: "status", status: "acceptee", version: 0 })).status).toBe(400);
+  });
+
+  it("confirme le paiement séparément de l'admission", async () => {
+    const r = await load();
+    expect((await call(`/api/adhesions/${id}/action`, { action: "payment", confirmed: true, note: "Reçu", version: r.version })).status).toBe(200);
+    const after = await load();
+    expect(after.status).toBe("attente");
+    expect(await db.prepare("SELECT payment_confirmed_by FROM admission_requests WHERE id=?").bind(id).first("payment_confirmed_by")).toBe("local-admin");
+  });
+
+  it("accepte une seule fois sous concurrence et attribue le matricule suivant", async () => {
+    const counter = Number(await db.prepare("SELECT last_number FROM membership_identifier_counter").first("last_number"));
+    const { version } = await load();
+    const results = await Promise.all([0, 1].map(() => call(`/api/adhesions/${id}/action`, { action: "accept", version })));
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    const after = await load();
+    expect(after.status).toBe("acceptee");
+    expect(after.matricule).toBe(`VIPBGG-${counter + 1}`);
+    expect(await db.prepare("SELECT last_number FROM membership_identifier_counter").first("last_number")).toBe(counter + 1);
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE entity_id=? AND action='admission_accepted'").bind(id).first("n")).toBe(1);
+  });
+
+  it("refuse avec motif en conservant le dossier", async () => {
+    await call("/api/public/adhesions", { ...applicant, phone: "781112233" }, "");
+    id = String(await db.prepare("SELECT id FROM admission_requests WHERE phone='+221781112233'").first("id"));
+    const { version } = await load();
+    expect((await call(`/api/adhesions/${id}/action`, { action: "reject", reason: "", version })).status).toBe(400);
+    expect((await call(`/api/adhesions/${id}/action`, { action: "reject", reason: "Permis expiré", version })).status).toBe(200);
+    expect(await db.prepare("SELECT refusal_reason FROM admission_requests WHERE id=?").bind(id).first("refusal_reason")).toBe("Permis expiré");
   });
 });

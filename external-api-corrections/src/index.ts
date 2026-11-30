@@ -1,4 +1,5 @@
 import { extraRoutes } from "./extra-routes";
+import { admissionRoutes } from "./admission-routes";
 
 interface Env {
   DB: D1Database;
@@ -495,7 +496,7 @@ const worker = {
 
     try {
       if (path.startsWith("/api/") && !path.startsWith("/api/auth/") &&
-          !path.startsWith("/api/public/cartes/verify/") && path !== "/api/setup-admin" && path !== "/api/health") {
+          !path.startsWith("/api/public/cartes/verify/") && path !== "/api/setup-admin" && path !== "/api/health" && path !== "/api/public/adhesions" && path !== "/api/adhesions/capabilities") {
         const current = await getSession(request, env);
         if (current?.must_change_password === 1) {
           return json(request, env, { error: "Changez votre mot de passe avant de continuer.", code: "PASSWORD_CHANGE_REQUIRED" }, 403);
@@ -504,6 +505,12 @@ const worker = {
       if (request.method !== "GET" && !checkOrigin(request, env)) {
         return json(request, env, { error: "Origine non autorisée." }, 403);
       }
+      const admission = await admissionRoutes(request, {
+        DB: env.DB, session: await getSession(request, env),
+        json: (data, status = 200) => json(request, env, data, status),
+        password: generateTemporaryPassword, hashPassword,
+      });
+      if (admission) return admission;
       const extra = await extraRoutes(request, {
         DB: env.DB, FILES: env.FILES, session: await getSession(request, env),
         json: (data, status = 200) => json(request, env, data, status),

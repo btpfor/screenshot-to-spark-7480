@@ -27,5 +27,5 @@ export const admissionListSchema = z.object({ requests: z.array(admissionRecordS
 export const admissionDetailSchema = z.object({ request: admissionRecordSchema, history: z.array(z.object({ id: z.string(), action: z.string(), created_at: z.string(), user_id: z.string().nullable(), actor_name: z.string().nullable(), details: z.string().nullable() })) });
 export const admissionActionSchema = z.object({ success: z.literal(true), matricule: z.string().optional(), temporary_password: z.string().optional() });
 export function submitAdmission(input: AdmissionInput) {
-  return admissionRequest("/api/adhesions", z.object({ success: z.literal(true), status: z.literal("attente"), reference: z.string() }), admissionSchema.parse(input));
+  return admissionRequest("/api/public/adhesions", z.object({ success: z.literal(true), status: z.literal("attente"), reference: z.string() }), admissionSchema.parse(input));
 }

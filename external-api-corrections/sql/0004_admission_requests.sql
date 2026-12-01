@@ -14,7 +14,7 @@ CREATE TABLE admission_requests (
   payment_note TEXT NOT NULL DEFAULT '', payment_confirmed_at TEXT, payment_confirmed_by TEXT REFERENCES users(id),
   member_id TEXT UNIQUE REFERENCES members(id), processed_by TEXT REFERENCES users(id), processed_at TEXT,
   submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  version INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 0, conversion_token TEXT UNIQUE,
   CHECK((status = 'acceptee' AND member_id IS NOT NULL) OR (status <> 'acceptee' AND member_id IS NULL)),
   CHECK(owns_vehicle = 0 OR length(vehicle_type) > 0),
   CHECK((payment_status = 'confirme' AND payment_confirmed_at IS NOT NULL AND payment_confirmed_by IS NOT NULL) OR payment_status = 'non_confirme')

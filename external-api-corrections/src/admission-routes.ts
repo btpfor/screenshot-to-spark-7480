@@ -1,5 +1,7 @@
 // Online admission requests. Public callers can only submit; every decision
 // is authorized from the Worker session and roles, never from client status.
+import { z } from "zod";
+import { ADMISSION_FEE, ADMISSION_MANAGERS, ADMISSION_FINANCE, admissionSchema, admissionStatuses, normalizeAdmissionPhone } from "../../src/lib/admission-rules";
 interface Session { user_id: string; roles: string[] }
 export interface AdmissionContext {
   DB: D1Database;
@@ -8,9 +10,9 @@ export interface AdmissionContext {
   password(): string;
   hashPassword(password: string): Promise<string>;
 }
-const managers = ["super_admin", "president", "secretaire", "resp_chauffeurs"];
-const finance = ["super_admin", "president", "tresorier"];
-const statuses = ["attente", "examen", "incomplet", "acceptee", "refusee"];
+const managers = ADMISSION_MANAGERS;
+const finance = ADMISSION_FINANCE;
+const statuses: readonly string[] = admissionStatuses;
 const open = ["attente", "examen", "incomplet"];
 const has = (s: Session | null, allowed: string[]) => !!s && s.roles.some(r => allowed.includes(r));
 
@@ -25,34 +27,22 @@ function str(value: unknown, label: string, max: number, required = true): strin
   if ((required && !out) || out.length > max) throw new Error(`${label} invalide.`);
   return out;
 }
-function date(value: unknown, label: string): string {
-  const v = str(value, label, 10), d = new Date(`${v}T00:00:00Z`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) throw new Error(`${label} invalide.`);
-  return v;
-}
-export function normalizePhone(value: string): string {
-  const clean = value.replace(/[\s().-]/g, "").replace(/^00221/, "+221");
-  return /^[37]\d{8}$/.test(clean) ? `+221${clean}` : clean;
-}
+export const normalizePhone = normalizeAdmissionPhone;
 function parseSubmission(raw: unknown) {
-  const b = obj(raw);
-  const allowed = ["first_name","last_name","birth_date","phone","email","address","city","profession","experience","license_number","license_expiry","owns_vehicle","vehicle_type"];
-  if (Object.keys(b).some(k => !allowed.includes(k))) throw new Error("Champ non autorisé.");
-  const phone = normalizePhone(str(b["phone"], "Téléphone", 30));
-  if (!/^\+221[37]\d{8}$/.test(phone)) throw new Error("Téléphone invalide.");
-  const email = str(b["email"], "Email", 254, false).toLowerCase();
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Email invalide.");
-  if (typeof b["owns_vehicle"] !== "boolean") throw new Error("Possession de véhicule invalide.");
-  const vehicle = b["owns_vehicle"] ? str(b["vehicle_type"], "Type de véhicule", 100) : "";
-  const birth = date(b["birth_date"], "Date de naissance");
-  if (birth > new Date().toISOString().slice(0, 10)) throw new Error("Date de naissance invalide.");
-  return {
-    first_name: str(b["first_name"], "Prénom", 100), last_name: str(b["last_name"], "Nom", 100), birth_date: birth, phone,
-    email: email || null, address: str(b["address"], "Adresse", 250), city: str(b["city"], "Ville", 100),
-    profession: str(b["profession"], "Profession", 100), experience: str(b["experience"], "Expérience", 250),
-    license_number: str(b["license_number"], "Permis", 80), license_expiry: date(b["license_expiry"], "Validité du permis"),
-    owns_vehicle: b["owns_vehicle"] ? 1 : 0, vehicle_type: vehicle || null,
-  };
+  const data = admissionSchema.parse(raw);
+  return { ...data, email: data.email || null, owns_vehicle: data.owns_vehicle ? 1 : 0, vehicle_type: data.vehicle_type || null };
+}
+const actionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("accept"), version: z.number().int().nonnegative() }).strict(),
+  z.object({ action: z.literal("reject"), version: z.number().int().nonnegative(), reason: z.string().trim().min(1).max(1000) }).strict(),
+  z.object({ action: z.literal("payment"), version: z.number().int().nonnegative(), confirmed: z.boolean(), note: z.string().trim().max(500).default("") }).strict(),
+  z.object({ action: z.literal("status"), version: z.number().int().nonnegative(), status: z.enum(["attente", "examen", "incomplet"]), note: z.string().trim().max(2000).default("") }).strict(),
+  z.object({ action: z.literal("note"), version: z.number().int().nonnegative(), note: z.string().trim().max(2000) }).strict(),
+]);
+async function readBody(request: Request): Promise<unknown> {
+  const body = await request.text();
+  if (body.length > 12000) throw new Error("Demande trop volumineuse.");
+  return JSON.parse(body);
 }
 async function sha(value: string) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -69,7 +59,7 @@ export async function admissionRoutes(request: Request, ctx: AdmissionContext): 
   if (path === "/api/adhesions/capabilities" && method === "GET") return ctx.json({ enabled: true, version: 1 });
   if (path === "/api/public/adhesions" && method === "POST") {
     let data;
-    try { data = parseSubmission(await request.json()); } catch (e) { return ctx.json({ error: e instanceof Error ? e.message : "Données invalides." }, 400); }
+    try { data = parseSubmission(await readBody(request)); } catch (e) { return ctx.json({ error: e instanceof z.ZodError ? e.issues[0]?.message : "Données invalides." }, 400); }
     const now = Math.floor(Date.now() / 1000);
     const bucket = await sha(`${request.headers.get("CF-Connecting-IP") ?? "local"}:${Math.floor(now / 3600)}`);
     const limit = await ctx.DB.prepare(`INSERT INTO admission_submission_limits(bucket,attempts,expires_at) VALUES(?,1,?)
@@ -97,26 +87,27 @@ export async function admissionRoutes(request: Request, ctx: AdmissionContext): 
   if (path === "/api/adhesions" && method === "GET") {
     const where: string[] = [], args: (string | number)[] = [];
     const q = (url.searchParams.get("q") ?? "").trim().slice(0, 80), st = url.searchParams.get("status") ?? "";
-    if (q) { where.push("(first_name || ' ' || last_name LIKE ? OR last_name || ' ' || first_name LIKE ? OR phone LIKE ?)"); args.push(`%${q}%`, `%${q}%`, `%${q.replace(/\s/g, "")}%`); }
-    if (statuses.includes(st)) { where.push("status=?"); args.push(st); }
+    if (q) { where.push("(a.first_name || ' ' || a.last_name LIKE ? OR a.last_name || ' ' || a.first_name LIKE ? OR a.phone LIKE ?)"); args.push(`%${q}%`, `%${q}%`, `%${q.replace(/\s/g, "")}%`); }
+    if (statuses.includes(st)) { where.push("a.status=?"); args.push(st); }
     for (const [key, op] of [["from", ">="], ["to", "<="]] as const) {
       const v = url.searchParams.get(key);
-      if (v && /^\d{4}-\d{2}-\d{2}$/.test(v)) { where.push(`date(submitted_at) ${op} ?`); args.push(v); }
+      if (v && /^\d{4}-\d{2}-\d{2}$/.test(v)) { where.push(`date(a.submitted_at) ${op} ?`); args.push(v); }
     }
     const page = Math.max(1, Math.min(10000, Number(url.searchParams.get("page")) || 1)), size = 20;
     const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const [rows, total, counts] = await ctx.DB.batch([
-      ctx.DB.prepare(`SELECT a.*, m.matricule FROM admission_requests a LEFT JOIN members m ON m.id=a.member_id ${clause} ORDER BY submitted_at DESC LIMIT ? OFFSET ?`).bind(...args, size, (page - 1) * size),
-      ctx.DB.prepare(`SELECT COUNT(*) AS n FROM admission_requests ${clause}`).bind(...args),
+      ctx.DB.prepare(`SELECT a.*, m.matricule FROM admission_requests a LEFT JOIN members m ON m.id=a.member_id ${clause} ORDER BY a.submitted_at DESC, a.id DESC LIMIT ? OFFSET ?`).bind(...args, size, (page - 1) * size),
+      ctx.DB.prepare(`SELECT COUNT(*) AS n FROM admission_requests a ${clause}`).bind(...args),
       ctx.DB.prepare("SELECT status, COUNT(*) AS n FROM admission_requests GROUP BY status"),
     ]);
     const c: Record<string, number> = { total: 0 };
     for (const r of (counts?.results ?? []) as { status: string; n: number }[]) { c[r.status] = r.n; c["total"] = (c["total"] ?? 0) + r.n; }
-    return ctx.json({ requests: rows?.results ?? [], total: (total?.results?.[0] as { n: number } | undefined)?.n ?? 0, counts: c, page, page_size: size });
+    return ctx.json({ requests: (rows?.results ?? []).map(row => { const safe = { ...row }; delete safe["conversion_token"]; return safe; }), total: (total?.results?.[0] as { n: number } | undefined)?.n ?? 0, counts: c, page, page_size: size });
   }
   if (detail?.[1] && method === "GET") {
-    const row = await ctx.DB.prepare("SELECT a.*, m.matricule FROM admission_requests a LEFT JOIN members m ON m.id=a.member_id WHERE a.id=?").bind(detail[1]).first();
+    const row = await ctx.DB.prepare("SELECT a.*, m.matricule FROM admission_requests a LEFT JOIN members m ON m.id=a.member_id WHERE a.id=?").bind(detail[1]).first<Record<string, unknown>>();
     if (!row) return ctx.json({ error: "Demande introuvable." }, 404);
+    delete row["conversion_token"];
     const history = await ctx.DB.prepare(`SELECT l.id,l.action,l.created_at,l.user_id,COALESCE(u.display_name,u.login_identifier) AS actor_name,l.details
       FROM audit_logs l LEFT JOIN users u ON u.id=l.user_id WHERE l.entity_type='admission_request' AND l.entity_id=? ORDER BY l.created_at DESC`).bind(detail[1]).all();
     return ctx.json({ request: row, history: history.results });
@@ -124,7 +115,7 @@ export async function admissionRoutes(request: Request, ctx: AdmissionContext): 
   if (!action?.[1] || method !== "POST") return ctx.json({ error: "Route introuvable" }, 404);
   const id = action[1];
   let body: Record<string, unknown>;
-  try { body = obj(await request.json()); } catch { return ctx.json({ error: "Données invalides." }, 400); }
+  try { body = actionSchema.parse(await readBody(request)); } catch { return ctx.json({ error: "Action ou données invalides." }, 400); }
   const kind = body["action"], version = body["version"];
   if (typeof version !== "number" || !Number.isInteger(version)) return ctx.json({ error: "Version du dossier manquante." }, 400);
   const current = await ctx.DB.prepare("SELECT * FROM admission_requests WHERE id=?").bind(id).first<Record<string, unknown>>();
@@ -143,7 +134,7 @@ export async function admissionRoutes(request: Request, ctx: AdmissionContext): 
         payment_confirmed_by=CASE WHEN ? THEN ? ELSE NULL END, updated_at=CURRENT_TIMESTAMP, version=version+1 WHERE id=? AND version=?`)
         .bind(confirmed ? "confirme" : "non_confirme", text, confirmed ? 1 : 0, confirmed ? 1 : 0, ctx.session.user_id, id, version),
       ctx.DB.prepare(`INSERT INTO audit_logs(id,user_id,action,entity_type,entity_id,details) SELECT ?,?,?,'admission_request',?,? WHERE changes()>0`)
-        .bind(crypto.randomUUID(), ctx.session.user_id, confirmed ? "admission_payment_confirmed" : "admission_payment_unconfirmed", id, JSON.stringify({ amount: 5000 })),
+        .bind(crypto.randomUUID(), ctx.session.user_id, confirmed ? "admission_payment_confirmed" : "admission_payment_unconfirmed", id, JSON.stringify({ amount: ADMISSION_FEE, confirmed, note: text })),
     ]);
     return changed(res) ? ctx.json({ success: true }) : stale();
   }
@@ -159,7 +150,7 @@ export async function admissionRoutes(request: Request, ctx: AdmissionContext): 
       ctx.DB.prepare("UPDATE admission_requests SET status=?, admin_note=?, processed_by=?, updated_at=CURRENT_TIMESTAMP, version=version+1 WHERE id=? AND version=? AND status IN ('attente','examen','incomplet')")
         .bind(next, text, ctx.session.user_id, id, version),
       ctx.DB.prepare(`INSERT INTO audit_logs(id,user_id,action,entity_type,entity_id,details) SELECT ?,?,?,'admission_request',?,? WHERE changes()>0`)
-        .bind(crypto.randomUUID(), ctx.session.user_id, kind === "status" ? "admission_status_changed" : "admission_updated", id, JSON.stringify({ from: current["status"], to: next })),
+        .bind(crypto.randomUUID(), ctx.session.user_id, kind === "status" ? "admission_status_changed" : "admission_updated", id, JSON.stringify({ from: current["status"], to: next, note: text })),
     ]);
     return changed(res) ? ctx.json({ success: true }) : stale();
   }
@@ -170,7 +161,7 @@ export async function admissionRoutes(request: Request, ctx: AdmissionContext): 
       ctx.DB.prepare(`UPDATE admission_requests SET status='refusee', refusal_reason=?, processed_by=?, processed_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP, version=version+1
         WHERE id=? AND version=? AND status IN ('attente','examen','incomplet')`).bind(reason, ctx.session.user_id, id, version),
       ctx.DB.prepare(`INSERT INTO audit_logs(id,user_id,action,entity_type,entity_id,details) SELECT ?,?,'admission_rejected','admission_request',?,? WHERE changes()>0`)
-        .bind(crypto.randomUUID(), ctx.session.user_id, id, JSON.stringify({ from: current["status"] })),
+        .bind(crypto.randomUUID(), ctx.session.user_id, id, JSON.stringify({ from: current["status"], reason })),
     ]);
     return changed(res) ? ctx.json({ success: true }) : stale();
   }
@@ -178,28 +169,32 @@ export async function admissionRoutes(request: Request, ctx: AdmissionContext): 
     const phone = String(current["phone"]);
     if (await ctx.DB.prepare("SELECT id FROM members WHERE REPLACE(phone,' ','') IN (?,?)").bind(phone, phone.slice(4)).first())
       return ctx.json({ error: "Ce téléphone appartient déjà à un membre. Vérifiez le doublon avant acceptation." }, 409);
-    const userId = crypto.randomUUID(), memberId = crypto.randomUUID(), password = ctx.password(), hash = await ctx.hashPassword(password);
+    try { parseSubmission({ ...Object.fromEntries(["first_name", "last_name", "birth_date", "phone", "address", "city", "profession", "experience", "license_number", "license_expiry"].map(key => [key, current[key]])), email: current["email"] ?? "", owns_vehicle: current["owns_vehicle"] === 1, vehicle_type: current["vehicle_type"] ?? "" }); }
+    catch { return ctx.json({ error: "Les informations du dossier sont invalides. Aucune création effectuée." }, 400); }
+    const userId = crypto.randomUUID(), memberId = crypto.randomUUID(), token = crypto.randomUUID(), password = ctx.password(), hash = await ctx.hashPassword(password);
     // Every statement is guarded by the claimable state, so a concurrent or
     // stale decision changes nothing, including the matricule counter.
-    const guard = "EXISTS (SELECT 1 FROM admission_requests WHERE id=? AND version=? AND member_id IS NULL AND status IN ('attente','examen','incomplet'))";
+    const guard = "EXISTS (SELECT 1 FROM admission_requests WHERE id=? AND conversion_token=? AND member_id IS NULL)";
     const mat = "(SELECT 'VIPBGG-' || printf('%03d', last_number) FROM membership_identifier_counter WHERE id=1)";
     try {
       const results = await ctx.DB.batch([
-        ctx.DB.prepare(`UPDATE membership_identifier_counter SET last_number=last_number+1 WHERE id=1 AND ${guard}`).bind(id, version),
-        ctx.DB.prepare(`INSERT INTO users(id,login_identifier,password_hash,role,is_active,must_change_password) SELECT ?,${mat},?,'member',1,1 WHERE ${guard}`).bind(userId, hash, id, version),
+        ctx.DB.prepare(`UPDATE admission_requests SET conversion_token=? WHERE id=? AND version=? AND member_id IS NULL AND status IN ('attente','examen','incomplet')
+          AND NOT EXISTS(SELECT 1 FROM members WHERE REPLACE(phone,' ','') IN (?,?))`).bind(token, id, version, phone, phone.slice(4)),
+        ctx.DB.prepare(`UPDATE membership_identifier_counter SET last_number=last_number+1 WHERE id=1 AND ${guard}`).bind(id, token),
+        ctx.DB.prepare(`INSERT INTO users(id,login_identifier,password_hash,role,is_active,must_change_password) SELECT ?,${mat},?,'member',1,1 WHERE ${guard}`).bind(userId, hash, id, token),
         ctx.DB.prepare(`INSERT INTO members(id,user_id,matricule,first_name,last_name,phone,email,address,birth_date,join_date,license_number,license_expiry,status,effective_status,platform,allow_shared_phone)
           SELECT ?,?,${mat},first_name,last_name,phone,email,address || ', ' || city,birth_date,date('now'),license_number,license_expiry,'actif','actif','Autre',0
-          FROM admission_requests WHERE id=? AND version=? AND member_id IS NULL AND status IN ('attente','examen','incomplet')`).bind(memberId, userId, id, version),
+          FROM admission_requests WHERE id=? AND conversion_token=? AND member_id IS NULL`).bind(memberId, userId, id, token),
         ctx.DB.prepare(`INSERT INTO member_dossiers(id,driver_id,address,birth_place,cni_encrypted,commune,department,email,first_name,identity_type,last_name,license_category,license_number,phone,region,secondary_phone,sex,status,updated_at)
           SELECT ?,?,address,'',NULL,city,'',COALESCE(email,''),first_name,'',last_name,'',license_number,phone,'','','','profil_a_completer',CURRENT_TIMESTAMP
-          FROM admission_requests WHERE id=? AND version=? AND member_id IS NULL AND status IN ('attente','examen','incomplet')`).bind(crypto.randomUUID(), memberId, id, version),
-        ctx.DB.prepare(`INSERT INTO user_roles(id,user_id,role) SELECT ?,?,'chauffeur' WHERE ${guard}`).bind(crypto.randomUUID(), userId, id, version),
+          FROM admission_requests WHERE id=? AND conversion_token=? AND member_id IS NULL`).bind(crypto.randomUUID(), memberId, id, token),
+        ctx.DB.prepare(`INSERT INTO user_roles(id,user_id,role) SELECT ?,?,'chauffeur' WHERE ${guard}`).bind(crypto.randomUUID(), userId, id, token),
         ctx.DB.prepare(`INSERT INTO audit_logs(id,user_id,action,entity_type,entity_id,details) SELECT ?,?,'member_created','member',?,json_object('matricule',${mat},'source','admission') WHERE ${guard}`)
-          .bind(crypto.randomUUID(), ctx.session.user_id, memberId, id, version),
+          .bind(crypto.randomUUID(), ctx.session.user_id, memberId, id, token),
         ctx.DB.prepare(`INSERT INTO audit_logs(id,user_id,action,entity_type,entity_id,details) SELECT ?,?,'admission_accepted','admission_request',?,json_object('matricule',${mat},'member_id',?) WHERE ${guard}`)
-          .bind(crypto.randomUUID(), ctx.session.user_id, id, memberId, id, version),
+          .bind(crypto.randomUUID(), ctx.session.user_id, id, memberId, id, token),
         ctx.DB.prepare(`UPDATE admission_requests SET status='acceptee', member_id=?, processed_by=?, processed_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP, version=version+1
-          WHERE id=? AND version=? AND member_id IS NULL AND status IN ('attente','examen','incomplet')`).bind(memberId, ctx.session.user_id, id, version),
+          WHERE id=? AND conversion_token=? AND member_id IS NULL`).bind(memberId, ctx.session.user_id, id, token),
       ]);
       if (!changed(results[results.length - 1])) return stale();
     } catch { return ctx.json({ error: "Acceptation impossible : doublon ou données incompatibles. Aucun membre n’a été créé." }, 409); }

@@ -189,6 +189,8 @@ export async function admissionRoutes(request: Request, ctx: AdmissionContext): 
           SELECT ?,?,address,'',NULL,city,'',COALESCE(email,''),first_name,'',last_name,'',license_number,phone,'','','','profil_a_completer',CURRENT_TIMESTAMP
           FROM admission_requests WHERE id=? AND conversion_token=? AND member_id IS NULL`).bind(crypto.randomUUID(), memberId, id, token),
         ctx.DB.prepare(`INSERT INTO user_roles(id,user_id,role) SELECT ?,?,'chauffeur' WHERE ${guard}`).bind(crypto.randomUUID(), userId, id, token),
+        ctx.DB.prepare(`INSERT INTO member_notifications(id,driver_id,recipient_id,title,message) SELECT ?,?,?,'Adhésion acceptée','Votre adhésion au GIE a été acceptée par les responsables.' WHERE ${guard}`)
+          .bind(crypto.randomUUID(), memberId, userId, id, token),
         ctx.DB.prepare(`INSERT INTO audit_logs(id,user_id,action,entity_type,entity_id,details) SELECT ?,?,'member_created','member',?,json_object('matricule',${mat},'source','admission') WHERE ${guard}`)
           .bind(crypto.randomUUID(), ctx.session.user_id, memberId, id, token),
         ctx.DB.prepare(`INSERT INTO audit_logs(id,user_id,action,entity_type,entity_id,details) SELECT ?,?,'admission_accepted','admission_request',?,json_object('matricule',${mat},'member_id',?) WHERE ${guard}`)

@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowLeft, BadgeCheck, CheckCircle2, ClipboardList, Copy, HandHeart, Home, ShieldCheck, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Logo } from "@/components/Logo";
 import { ADMISSION_PHONE, ADMISSION_TREASURER, admissionSchema } from "@/lib/admission-rules";
 import { submitAdmission } from "@/lib/admission-api";
+import { admissionAvailabilityQuery } from "@/lib/admission-queries";
+import hero from "@/assets/hero-dakar.jpg";
 
 export const Route = createFileRoute("/adherer")({
   head: () => ({ meta: [
@@ -36,9 +39,11 @@ function Adherer() {
   const [busy, setBusy] = useState(false);
   const [vehicle, setVehicle] = useState(false);
   const [done, setDone] = useState(false);
+  const availability = useQuery(admissionAvailabilityQuery);
 
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!availability.data?.available) { toast.error(availability.data?.error || "Le service d’adhésion n’est pas encore disponible."); return; }
     const f = new FormData(e.currentTarget), get = (k: string) => String(f.get(k) ?? "");
     const parsed = admissionSchema.safeParse({
       first_name: get("first_name"), last_name: get("last_name"), birth_date: get("birth_date"), phone: get("phone"), email: get("email"),
@@ -68,27 +73,30 @@ function Adherer() {
       </header>
       {done ? <Confirmation /> : (
         <main className="safe-bottom">
-          <section className="bg-navy text-navy-foreground">
-            <div className="mx-auto max-w-6xl px-5 py-12 sm:py-16">
+          <section className="relative overflow-hidden bg-navy text-navy-foreground">
+            <img src={hero} alt="Transport professionnel à Dakar" className="absolute inset-0 h-full w-full object-cover" />
+            <div className="bg-hero absolute inset-0" />
+            <div className="relative mx-auto max-w-6xl px-5 py-12 sm:py-16">
               <p className="text-sm font-bold uppercase tracking-widest text-gold">Adhérer au GIE</p>
-              <h1 className="mt-3 max-w-3xl text-3xl font-extrabold leading-tight sm:text-5xl">Rejoignez le GIE VIP BOK GUIS GUIS Transport Sénégal</h1>
+              <h1 className="mt-3 max-w-3xl text-3xl font-extrabold leading-tight sm:text-5xl">GIE VIP BOK GUIS GUIS Transport Sénégal</h1>
               <p className="mt-5 max-w-2xl text-base opacity-85 sm:text-lg">Un groupement de chauffeurs uni pour la solidarité, l’accès au financement automobile et la professionnalisation du transport au Sénégal.</p>
-              <a href="#formulaire" className="mt-8 inline-flex min-h-11 items-center rounded-md bg-accent px-5 font-semibold text-accent-foreground hover:bg-accent/90">Soumettre une demande d’adhésion</a>
+              <Button asChild className="mt-8 h-auto min-h-11 whitespace-normal bg-accent px-5 py-3 text-accent-foreground hover:bg-accent/90"><a href="#formulaire">Soumettre une demande d’adhésion</a></Button>
             </div>
           </section>
           <section className="mx-auto grid max-w-6xl gap-5 px-5 py-12 md:grid-cols-3">
             {benefits.map(b => <div key={b.title} className="rounded-2xl border bg-card p-6 shadow-card"><b.icon className="h-6 w-6 text-gold" /><h2 className="mt-3 font-semibold">{b.title}</h2><p className="mt-2 text-sm text-muted-foreground">{b.text}</p></div>)}
           </section>
           <section className="mx-auto grid max-w-6xl gap-5 px-5 md:grid-cols-2">
-            <div className="rounded-2xl border bg-card p-6"><h2 className="flex items-center gap-2 text-lg font-semibold"><ClipboardList className="h-5 w-5 text-gold" />Conditions d’adhésion</h2>
-              <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-muted-foreground"><li>Exercer ou souhaiter exercer dans le transport.</li><li>Disposer d’un permis de conduire valide.</li><li>Régler les frais d’adhésion de 5 000 FCFA au trésorier du GIE.</li></ul></div>
-            <div className="rounded-2xl border bg-card p-6"><h2 className="flex items-center gap-2 text-lg font-semibold"><BadgeCheck className="h-5 w-5 text-gold" />Processus de validation</h2>
+            <div className="border-t py-6"><h2 className="flex items-center gap-2 text-lg font-semibold"><ClipboardList className="h-5 w-5 text-gold" />Conditions d’adhésion</h2>
+              <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-muted-foreground"><li>Renseigner vos informations personnelles et professionnelles.</li><li>Régler les frais d’adhésion de 5 000 FCFA au trésorier du GIE.</li><li>Obtenir l’accord des responsables autorisés du GIE.</li></ul></div>
+            <div className="border-t py-6"><h2 className="flex items-center gap-2 text-lg font-semibold"><BadgeCheck className="h-5 w-5 text-gold" />Processus de validation</h2>
               <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground"><li>Vous envoyez votre demande.</li><li>Vous envoyez les frais au trésorier.</li><li>Les administrateurs examinent votre dossier.</li><li>En cas d’acceptation, votre identifiant de membre vous est communiqué.</li></ol>
               <p className="mt-3 text-sm font-medium">Soumettre une demande ne fait pas de vous un membre : toute demande est soumise à l’approbation des administrateurs autorisés.</p></div>
           </section>
           <section id="formulaire" className="mx-auto max-w-3xl scroll-mt-6 px-4 py-12 sm:px-5">
             <form noValidate onSubmit={submit} className="space-y-8 rounded-2xl border bg-card p-5 shadow-card sm:p-8">
               <div><h2 className="text-2xl font-bold">Demande d’adhésion</h2><p className="mt-1 text-sm text-muted-foreground">Les champs marqués * sont obligatoires. Aucun document n’est demandé.</p></div>
+              {!availability.isPending && !availability.data?.available && <div role="status" className="space-y-3 border-l-2 border-gold bg-muted p-4"><p className="text-sm">Les demandes en ligne ne sont pas encore ouvertes. Aucune demande n’est enregistrée tant que le service n’est pas activé.</p><Button type="button" variant="outline" size="sm" onClick={() => availability.refetch()}>Vérifier la disponibilité</Button></div>}
               <fieldset className="grid gap-4 sm:grid-cols-2"><legend className="mb-3 text-sm font-bold uppercase tracking-widest text-gold">Informations personnelles</legend>
                 <Field id="first_name" label="Prénom *" error={errors["first_name"]}>{input("first_name", { autoComplete: "given-name", maxLength: 100 })}</Field>
                 <Field id="last_name" label="Nom *" error={errors["last_name"]}>{input("last_name", { autoComplete: "family-name", maxLength: 100 })}</Field>
@@ -107,7 +115,7 @@ function Adherer() {
                   <div className="flex gap-2">{[["Oui", true], ["Non", false]].map(([label, value]) => <Button key={String(label)} type="button" role="radio" aria-checked={vehicle === value} variant={vehicle === value ? "default" : "outline"} className="min-h-11 flex-1 sm:flex-none" onClick={() => setVehicle(value as boolean)}>{label as string}</Button>)}</div></div>
                 {vehicle && <div className="sm:col-span-2"><Field id="vehicle_type" label="Type de véhicule *" error={errors["vehicle_type"]}>{input("vehicle_type", { placeholder: "Ex. : berline, taxi, minibus", maxLength: 100 })}</Field></div>}
               </fieldset>
-              <Button type="submit" size="lg" disabled={busy} className="min-h-12 w-full bg-accent text-accent-foreground hover:bg-accent/90">{busy ? "Envoi en cours…" : "Soumettre ma demande d’adhésion"}</Button>
+              <Button type="submit" size="lg" disabled={busy || !availability.data?.available} className="h-auto min-h-12 w-full whitespace-normal bg-accent py-3 text-accent-foreground hover:bg-accent/90">{busy ? "Envoi en cours…" : "Soumettre ma demande d’adhésion"}</Button>
             </form>
           </section>
         </main>

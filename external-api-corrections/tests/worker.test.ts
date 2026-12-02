@@ -269,4 +269,69 @@ describe("Adhésion en ligne — décisions réservées aux administrateurs", ()
     expect((await call(`/api/adhesions/${id}/action`, { action: "reject", reason: "Permis expiré", version })).status).toBe(200);
     expect(await db.prepare("SELECT refusal_reason FROM admission_requests WHERE id=?").bind(id).first("refusal_reason")).toBe("Permis expiré");
   });
+
+  it("filtre les demandes acceptées par nom, téléphone et date sans colonne ambiguë", async () => {
+    const response = await call("/api/adhesions?status=acceptee&q=Moussa&from=2020-01-01&to=2099-12-31");
+    expect(response.status).toBe(200);
+    const body = await response.json() as { total: number; requests: { status: string; conversion_token?: string }[] };
+    expect(body.total).toBe(1);
+    expect(body.requests[0]?.status).toBe("acceptee");
+    expect(body.requests[0]?.conversion_token).toBeUndefined();
+  });
+
+  it("un chauffeur connecté ne lit ni décide ni confirme les frais", async () => {
+    const created = await call("/api/membres", { first_name: "Sécurité", last_name: "Locale", phone: "778881122", password: "561829" });
+    const member = await created.json() as { matricule: string };
+    const login = await call("/api/auth/login", { matricule: member.matricule, password: "561829" }, "");
+    const cookie = login.headers.get("set-cookie")?.split(";")[0] ?? "";
+    expect((await call("/api/auth/change-password", { current_password: "561829", new_password: "Local-secure" }, cookie)).status).toBe(200);
+    expect((await call("/api/adhesions", undefined, cookie)).status).toBe(403);
+    expect((await call(`/api/adhesions/${id}`, undefined, cookie)).status).toBe(403);
+    expect((await call(`/api/adhesions/${id}/action`, { action: "payment", confirmed: true, note: "", version: 1 }, cookie)).status).toBe(403);
+    expect((await call(`/api/adhesions/${id}/action`, { action: "accept", version: 1 }, cookie)).status).toBe(403);
+  });
+
+  it("le trésorier confirme les frais sans pouvoir accepter le candidat", async () => {
+    await db.prepare("INSERT INTO users(id,login_identifier,password_hash,role,must_change_password) VALUES('admission-finance','finance@test.invalid',?,'member',0)").bind(initialHash).run();
+    await db.prepare("INSERT INTO user_roles(id,user_id,role) VALUES('admission-finance-role','admission-finance','tresorier')").run();
+    const login = await call("/api/auth/login", { login_identifier: "finance@test.invalid", password: localPassword }, "");
+    const cookie = login.headers.get("set-cookie")?.split(";")[0] ?? "";
+    await call("/api/public/adhesions", { ...applicant, phone: "781212121" }, "");
+    const fid = String(await db.prepare("SELECT id FROM admission_requests WHERE phone='+221781212121'").first("id"));
+    expect((await call(`/api/adhesions/${fid}/action`, { action: "payment", confirmed: true, note: "", version: 0 }, cookie)).status).toBe(200);
+    expect((await call(`/api/adhesions/${fid}/action`, { action: "accept", version: 1 }, cookie)).status).toBe(403);
+    expect(await db.prepare("SELECT status FROM admission_requests WHERE id=?").bind(fid).first("status")).toBe("attente");
+  });
+
+  it("annule entièrement une acceptation si une insertion échoue", async () => {
+    const aid = crypto.randomUUID();
+    await db.prepare(`INSERT INTO admission_requests(id,first_name,last_name,birth_date,phone,address,city,profession,experience,license_number,license_expiry,owns_vehicle)
+      VALUES(?, 'Rollback','Local','1990-01-01','+221779112233','Dakar','Dakar','Chauffeur','5 ans','PER','2028-01-01',0)`).bind(aid).run();
+    const counter = await db.prepare("SELECT last_number FROM membership_identifier_counter").first("last_number");
+    const users = await db.prepare("SELECT COUNT(*) AS n FROM users").first("n");
+    await db.prepare("CREATE TRIGGER local_admission_failure BEFORE INSERT ON member_dossiers WHEN NEW.first_name='Rollback' BEGIN SELECT RAISE(ABORT,'Local test'); END").run();
+    expect((await call(`/api/adhesions/${aid}/action`, { action: "accept", version: 0 })).status).toBe(409);
+    expect(await db.prepare("SELECT last_number FROM membership_identifier_counter").first("last_number")).toBe(counter);
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM users").first("n")).toBe(users);
+    expect(await db.prepare("SELECT status FROM admission_requests WHERE id=?").bind(aid).first("status")).toBe("attente");
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE entity_id=? AND action='admission_accepted'").bind(aid).first("n")).toBe(0);
+  });
+
+  it("une décision concurrente acceptation/refus ne crée pas de membre orphelin", async () => {
+    const aid = crypto.randomUUID();
+    await db.prepare(`INSERT INTO admission_requests(id,first_name,last_name,birth_date,phone,address,city,profession,experience,license_number,license_expiry,owns_vehicle)
+      VALUES(?, 'Concurrence','Local','1990-01-01','+221779223344','Dakar','Dakar','Chauffeur','5 ans','PER','2028-01-01',0)`).bind(aid).run();
+    const responses = await Promise.all([call(`/api/adhesions/${aid}/action`, { action: "accept", version: 0 }), call(`/api/adhesions/${aid}/action`, { action: "reject", reason: "Test local", version: 0 })]);
+    expect(responses.map(r => r.status).sort()).toEqual([200, 409]);
+    const row = await db.prepare("SELECT status,member_id FROM admission_requests WHERE id=?").bind(aid).first<{ status: string; member_id: string | null }>();
+    const count = await db.prepare("SELECT COUNT(*) AS n FROM members WHERE phone='+221779223344'").first("n");
+    expect(count).toBe(row?.status === "acceptee" ? 1 : 0);
+    expect(row?.status === "refusee" ? row.member_id : !!row?.member_id).toBe(row?.status === "refusee" ? null : true);
+  });
+
+  it("refuse les soumissions abusives et les dates impossibles", async () => {
+    expect((await call("/api/public/adhesions", { ...applicant, birth_date: "1990-02-30" }, "")).status).toBe(400);
+    const response = await call("/api/public/adhesions", { ...applicant, phone: "781313131" }, "");
+    expect(response.status).toBe(429);
+  });
 });

@@ -3,6 +3,15 @@ import { AdmissionApiError, admissionRequest, admissionCapabilitiesSchema, worke
 import { canManageAdmissions, canConfirmAdmissionPayment } from "./admission-rules";
 
 export interface AdmissionFilters { q?: string; status?: string; from?: string; to?: string; page?: number }
+export const admissionAvailabilityQuery = queryOptions({
+  queryKey: ["admission-availability"], retry: false, staleTime: 30000,
+  queryFn: async () => {
+    try {
+      const result = await admissionRequest("/api/adhesions/capabilities", admissionCapabilitiesSchema);
+      return { available: result.enabled, error: "" };
+    } catch (err) { return { available: false, error: err instanceof Error ? err.message : "Service indisponible." }; }
+  },
+});
 export const admissionSessionQuery = queryOptions({
   queryKey: ["admission-worker-session"], retry: false, staleTime: 0,
   queryFn: async () => {

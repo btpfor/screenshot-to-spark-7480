@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AdhererRouteImport } from './routes/adherer'
+import { Route as AdministrationAdhesionsRouteImport } from './routes/administration-adhesions'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as MembresDuBureauRouteImport } from './routes/membres-du-bureau'
@@ -47,6 +48,11 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
 const AdhererRoute = AdhererRouteImport.update({
   id: '/adherer',
   path: '/adherer',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdministrationAdhesionsRoute = AdministrationAdhesionsRouteImport.update({
+  id: '/administration-adhesions',
+  path: '/administration-adhesions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthRoute = AuthRouteImport.update({
@@ -171,6 +177,7 @@ const ApiPublicMembresImportRoute = ApiPublicMembresImportRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/adherer': typeof AdhererRoute
+  '/administration-adhesions': typeof AdministrationAdhesionsRoute
   '/auth': typeof AuthRoute
   '/contact': typeof ContactRoute
   '/membres-du-bureau': typeof MembresDuBureauRoute
@@ -197,6 +204,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/adherer': typeof AdhererRoute
+  '/administration-adhesions': typeof AdministrationAdhesionsRoute
   '/auth': typeof AuthRoute
   '/contact': typeof ContactRoute
   '/membres-du-bureau': typeof MembresDuBureauRoute
@@ -224,6 +232,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/adherer': typeof AdhererRoute
+  '/administration-adhesions': typeof AdministrationAdhesionsRoute
   '/auth': typeof AuthRoute
   '/contact': typeof ContactRoute
   '/membres-du-bureau': typeof MembresDuBureauRoute
@@ -252,6 +261,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/adherer'
+    | '/administration-adhesions'
     | '/auth'
     | '/contact'
     | '/membres-du-bureau'
@@ -278,6 +288,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/adherer'
+    | '/administration-adhesions'
     | '/auth'
     | '/contact'
     | '/membres-du-bureau'
@@ -304,6 +315,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/adherer'
+    | '/administration-adhesions'
     | '/auth'
     | '/contact'
     | '/membres-du-bureau'
@@ -332,6 +344,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AdhererRoute: typeof AdhererRoute
+  AdministrationAdhesionsRoute: typeof AdministrationAdhesionsRoute
   AuthRoute: typeof AuthRoute
   ContactRoute: typeof ContactRoute
   MembresDuBureauRoute: typeof MembresDuBureauRoute
@@ -362,6 +375,13 @@ declare module '@tanstack/react-router' {
       path: '/adherer'
       fullPath: '/adherer'
       preLoaderRoute: typeof AdhererRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/administration-adhesions': {
+      id: '/administration-adhesions'
+      path: '/administration-adhesions'
+      fullPath: '/administration-adhesions'
+      preLoaderRoute: typeof AdministrationAdhesionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth': {
@@ -582,6 +602,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AdhererRoute: AdhererRoute,
+  AdministrationAdhesionsRoute: AdministrationAdhesionsRoute,
   AuthRoute: AuthRoute,
   ContactRoute: ContactRoute,
   MembresDuBureauRoute: MembresDuBureauRoute,

@@ -108,17 +108,18 @@ function Home() {
       }}>
         <div className="safe-top mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-4 py-3 sm:gap-3 sm:px-5 sm:py-5 lg:flex lg:justify-between">
           <Logo />
-          <nav aria-label="Navigation principale" className="hidden items-center gap-5 text-sm font-medium lg:flex">
+          <nav aria-label="Navigation principale" className="hidden items-center gap-3 text-sm font-medium xl:flex">
             <a href="#mission" className="opacity-80 hover:opacity-100">Mission</a>
             {president && <Link to="/mot-du-president" className="opacity-80 hover:opacity-100">Le mot du Président</Link>}
             <a href="#services" className="opacity-80 hover:opacity-100">Services</a>
             <Link to="/membres-du-bureau" className="opacity-80 hover:opacity-100">Le bureau</Link>
             <a href="#responsables" className="opacity-80 hover:opacity-100">Responsables</a>
             <Link to="/contact" className="opacity-80 hover:opacity-100">Contact</Link>
+            <Button asChild variant="secondary" size="sm"><Link to="/adherer">Adhérer au GIE</Link></Button>
           </nav>
-          <div className="flex shrink-0 items-center gap-2"><Button asChild variant="secondary" size="sm" className="hidden sm:inline-flex"><Link to="/auth">Espace membre</Link></Button><CollapsibleTrigger asChild><Button ref={menuTrigger} variant="secondary" size="icon" className="lg:hidden" aria-label={menuOpen ? "Fermer le menu" : "Ouvrir le menu"}>{menuOpen ? <X /> : <Menu />}</Button></CollapsibleTrigger></div>
+          <div className="flex shrink-0 items-center gap-2"><Button asChild variant="secondary" size="sm" className="hidden sm:inline-flex"><Link to="/auth">Espace membre</Link></Button><CollapsibleTrigger asChild><Button ref={menuTrigger} variant="secondary" size="icon" className="xl:hidden" aria-label={menuOpen ? "Fermer le menu" : "Ouvrir le menu"}>{menuOpen ? <X /> : <Menu />}</Button></CollapsibleTrigger></div>
         </div>
-        <CollapsibleContent asChild><nav aria-label="Navigation principale mobile" className="mx-4 grid rounded-lg border bg-sidebar p-3 text-sidebar-foreground shadow-card lg:hidden" onClick={(event) => {
+        <CollapsibleContent asChild><nav aria-label="Navigation principale mobile" className="mx-4 grid rounded-lg border bg-sidebar p-3 text-sidebar-foreground shadow-card xl:hidden" onClick={(event) => {
           const link = (event.target as HTMLElement).closest('a');
           if (!link) return;
           setMenuOpen(false);
@@ -127,7 +128,7 @@ function Home() {
             const section = document.getElementById(href.slice(1));
             section?.focus({ preventScroll: true });
           } else menuTrigger.current?.focus();
-        }}><Button asChild variant="ghost" className="justify-start"><a href="#mission">Mission</a></Button>{president && <Button asChild variant="ghost" className="justify-start"><Link to="/mot-du-president">Le mot du Président</Link></Button>}<Button asChild variant="ghost" className="justify-start"><a href="#services">Services</a></Button><Button asChild variant="ghost" className="justify-start"><Link to="/membres-du-bureau">Le bureau</Link></Button><Button asChild variant="ghost" className="justify-start"><a href="#responsables">Responsables</a></Button><Button asChild variant="ghost" className="justify-start"><Link to="/contact">Contact</Link></Button><Button asChild variant="secondary"><Link to="/auth">Espace membre</Link></Button></nav></CollapsibleContent>
+        }}><Button asChild variant="secondary"><Link to="/adherer">Adhérer au GIE</Link></Button><Button asChild variant="ghost" className="justify-start"><a href="#mission">Mission</a></Button>{president && <Button asChild variant="ghost" className="justify-start"><Link to="/mot-du-president">Le mot du Président</Link></Button>}<Button asChild variant="ghost" className="justify-start"><a href="#services">Services</a></Button><Button asChild variant="ghost" className="justify-start"><Link to="/membres-du-bureau">Le bureau</Link></Button><Button asChild variant="ghost" className="justify-start"><a href="#responsables">Responsables</a></Button><Button asChild variant="ghost" className="justify-start"><Link to="/contact">Contact</Link></Button><Button asChild variant="secondary"><Link to="/auth">Espace membre</Link></Button></nav></CollapsibleContent>
       </header>
       </Collapsible>
 

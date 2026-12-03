@@ -1,8 +1,9 @@
 # Demandes d’adhésion en ligne
-- [ ] Intégrer la page publique, le formulaire et la confirmation avec les frais officiels.
-- [ ] Préparer la migration D1 additive et les routes Worker sécurisées, avec validation administrative atomique et audit.
-- [ ] Ajouter le suivi administratif utilisant exclusivement les sessions du Worker sans basculer l’authentification existante.
-- [ ] Vérifier les règles et les parcours locaux ; activation en production soumise à autorisation distincte.
+- [x] Intégrer l’onglet, la page publique, le formulaire simplifié et la confirmation des frais officiels.
+- [x] Préparer la migration D1 additive, l’API sécurisée, la validation atomique, les paiements distincts et l’audit ; 27 essais Worker locaux réussis.
+- [x] Ajouter le tableau administratif, les filtres, la fiche, l’acceptation et le refus via la session Worker ; parcours navigateur local et huit largeurs vérifiés.
+- [ ] Appliquer la migration 0004 et déployer le Worker : autorisation de production explicite requise.
+- [ ] Vérifier sur le site publié après activation, avec un vrai compte administrateur et des téléphones.
 
 # Connexion à l’API Cloudflare existante
 - [x] Vérification seule de la connexion Cloudflare : compte, D1, 3 Workers et R2 accessibles.

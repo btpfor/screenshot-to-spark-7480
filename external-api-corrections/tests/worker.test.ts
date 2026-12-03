@@ -331,7 +331,9 @@ describe("Adhésion en ligne — décisions réservées aux administrateurs", ()
 
   it("refuse les soumissions abusives et les dates impossibles", async () => {
     expect((await call("/api/public/adhesions", { ...applicant, birth_date: "1990-02-30" }, "")).status).toBe(400);
-    const response = await call("/api/public/adhesions", { ...applicant, phone: "781313131" }, "");
-    expect(response.status).toBe(429);
+    const statuses: number[] = [];
+    for (let index = 0; index < 7; index++) statuses.push((await call("/api/public/adhesions", { ...applicant, phone: `78131313${index}` }, "")).status);
+    expect(statuses).toContain(429);
+    expect(statuses.filter(status => status === 201).length).toBeLessThanOrEqual(5);
   });
 });

@@ -1,6 +1,6 @@
 # Corrections préparées pour l’API Cloudflare existante
 
-Ce dossier sert de référence isolée : le Worker n’est pas importé par l’application. Les corrections historiques 0003 ont été activées le 26 novembre ; le nouveau module d’adhésion et sa migration 0004 restent préparés localement, sans déploiement ni modification de production.
+Ce dossier sert de référence isolée : le Worker n’est pas importé par l’application. Les corrections historiques 0003 ont été activées le 26 novembre ; le module d’adhésion et sa migration 0004 ont été activés le 4 décembre 2026 (point de restauration D1 pris avant), sans modifier les données existantes.
 
 ## Contenu
 - `src/index.ts` : copie corrigée du Worker fourni (CORS Lovable, sessions, mots de passe à six chiffres, statuts, plateforme, CNI, matricules, cartes).

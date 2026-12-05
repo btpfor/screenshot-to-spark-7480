@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, BadgeCheck, CheckCircle2, ClipboardList, Copy, HandHeart, Home, ShieldCheck, Users } from "lucide-react";
+import { ArrowLeft, BadgeCheck, CheckCircle2, ClipboardList, Copy, Home } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,11 +24,6 @@ export const Route = createFileRoute("/adherer")({
 });
 
 type Errors = Partial<Record<string, string>>;
-const benefits = [
-  { icon: HandHeart, title: "Solidarité", text: "Un accompagnement collectif en cas d’accident, de panne ou de difficulté." },
-  { icon: Users, title: "Une voix collective", text: "Défendre ensemble les conditions de travail des chauffeurs." },
-  { icon: ShieldCheck, title: "Professionnalisation", text: "Suivi des permis, assurances et bonnes pratiques du métier." },
-];
 
 function Field({ id, label, error, children }: { id: string; label: string; error?: string | undefined; children: React.ReactNode }) {
   return <div className="min-w-0 space-y-1.5"><Label htmlFor={id}>{label}</Label>{children}{error && <p id={`${id}-error`} className="text-sm text-destructive">{error}</p>}</div>;
@@ -82,9 +77,6 @@ function Adherer() {
               <p className="mt-5 max-w-2xl text-base opacity-85 sm:text-lg">Un groupement de chauffeurs uni pour la solidarité, l’accès au financement automobile et la professionnalisation du transport au Sénégal.</p>
               <Button asChild className="mt-8 h-auto min-h-11 whitespace-normal bg-accent px-5 py-3 text-accent-foreground hover:bg-accent/90"><a href="#formulaire">Soumettre une demande d’adhésion</a></Button>
             </div>
-          </section>
-          <section className="mx-auto grid max-w-6xl gap-5 px-5 py-12 md:grid-cols-3">
-            {benefits.map(b => <div key={b.title} className="rounded-2xl border bg-card p-6 shadow-card"><b.icon className="h-6 w-6 text-gold" /><h2 className="mt-3 font-semibold">{b.title}</h2><p className="mt-2 text-sm text-muted-foreground">{b.text}</p></div>)}
           </section>
           <section className="mx-auto grid max-w-6xl gap-5 px-5 md:grid-cols-2">
             <div className="border-t py-6"><h2 className="flex items-center gap-2 text-lg font-semibold"><ClipboardList className="h-5 w-5 text-gold" />Conditions d’adhésion</h2>
